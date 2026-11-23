@@ -96,12 +96,20 @@ def iniciar_app():
     def mostrar_produtos():
         tabela.delete(*tabela.get_children())
         produtos = sorted(dados["produtos"], key=lambda p: p["codigo"])
+        termo = busca.get().strip().casefold()
         for p in produtos:
+            baixo = p["quantidade"] <= p["estoque_minimo"]
+            if apenas_baixo.get() and not baixo:
+                continue
+            if criterio.get() == "Nome" and termo not in p["nome"].casefold():
+                continue
+            if criterio.get() == "Código" and termo and termo.lstrip("0") != str(p["codigo"]).lstrip("0"):
+                continue
             tabela.insert("", "end", iid=str(p["codigo"]), values=(
                 p["codigo"], p["nome"], p["quantidade"], p["estoque_minimo"],
                 "R$ " + estoque.moeda(p["preco_centavos"]),
-            ))
-        resumo.config(text=f"Produtos cadastrados: {len(produtos)}")
+            ), tags=("baixo",) if baixo else ())
+        resumo.config(text=f"Produtos exibidos: {len(tabela.get_children())} de {len(produtos)}")
 
     def atualizar():
         nonlocal dados
@@ -214,6 +222,26 @@ def iniciar_app():
             tk.Label(janela, text="Nenhuma entrada ou saída registrada.", bg=COR_CARTAO,
                      fg=COR_SECUNDARIA).pack(anchor="w", pady=(8, 0))
 
+    def relatorio():
+        janela = janela_dialogo(root, "Relatório do estoque")
+        janela.geometry("740x410")
+        produtos = dados["produtos"]
+        total_unidades = sum(p["quantidade"] for p in produtos)
+        valor_total = sum(p["quantidade"] * p["preco_centavos"] for p in produtos)
+        baixos = [p for p in produtos if p["quantidade"] <= p["estoque_minimo"]]
+        tk.Label(janela, text="Resumo do estoque", bg=COR_CARTAO, fg=COR_TEXTO,
+                 font=("Arial", 16, "bold")).pack(anchor="w")
+        tk.Label(janela, text=(f"{len(produtos)} produtos   ·   {total_unidades} unidades"
+                              f"   ·   Valor em estoque: R$ {estoque.moeda(valor_total)}"),
+                 bg=COR_CARTAO, fg=COR_TEXTO, font=("Arial", 11)).pack(anchor="w", pady=(6, 18))
+        tk.Label(janela, text=f"Produtos no mínimo ou abaixo: {len(baixos)}", bg=COR_CARTAO,
+                 fg=COR_ALERTA, font=("Arial", 11, "bold")).pack(anchor="w", pady=(0, 8))
+        lista = criar_tabela(janela, [("Código", 75), ("Produto", 210), ("Quantidade", 100),
+                                     ("Mínimo", 80), ("Situação", 110)])
+        for p in sorted(baixos, key=lambda item: (item["quantidade"], item["codigo"])):
+            lista.insert("", "end", values=(p["codigo"], p["nome"], p["quantidade"],
+                         p["estoque_minimo"], "Em falta" if p["quantidade"] == 0 else "Baixo"))
+
     acoes = tk.Frame(painel, bg=COR_FUNDO)
     acoes.pack(fill="x", pady=(0, 12))
     botao(acoes, "Novo produto", formulario, True).pack(side="left", padx=(0, 6))
@@ -224,14 +252,32 @@ def iniciar_app():
     botao(acoes, "Saída", lambda: movimentacao("Saída")).pack(side="left")
     botao(acoes, "Histórico", historico).pack(side="right")
 
+    filtros = tk.Frame(painel, bg=COR_FUNDO)
+    filtros.pack(fill="x", pady=(0, 10))
+    tk.Label(filtros, text="Buscar por", bg=COR_FUNDO, fg=COR_TEXTO).pack(side="left")
+    criterio = ttk.Combobox(filtros, values=("Nome", "Código"), state="readonly", width=8)
+    criterio.current(0)
+    criterio.pack(side="left", padx=6)
+    busca = tk.StringVar()
+    ttk.Entry(filtros, textvariable=busca, width=22).pack(side="left", fill="x", expand=True)
+    apenas_baixo = tk.BooleanVar()
+    tk.Checkbutton(filtros, text="Somente estoque baixo", variable=apenas_baixo,
+                   bg=COR_FUNDO, fg=COR_TEXTO, selectcolor=COR_CARTAO,
+                   activebackground=COR_FUNDO, activeforeground=COR_DESTAQUE,
+                   command=mostrar_produtos).pack(side="left", padx=(12, 0))
+    busca.trace_add("write", lambda *_: mostrar_produtos())
+    criterio.bind("<<ComboboxSelected>>", lambda evento: mostrar_produtos())
+
     colunas = [("Código", 80), ("Produto", 250), ("Quantidade", 100),
                ("Mínimo", 90), ("Preço unitário", 110)]
     tabela = criar_tabela(painel, colunas)
+    tabela.tag_configure("baixo", foreground=COR_ALERTA)
     tabela.bind("<Double-1>", lambda evento: formulario(True) if tabela.identify_row(evento.y) else None)
     rodape = tk.Frame(painel, bg=COR_FUNDO)
     rodape.pack(fill="x", pady=(10, 0))
     resumo = tk.Label(rodape, bg=COR_FUNDO, fg=COR_SECUNDARIA, font=("Arial", 10))
     resumo.pack(side="left")
+    botao(rodape, "Relatório", relatorio).pack(side="right", padx=(6, 0))
     botao(rodape, "Atualizar", atualizar).pack(side="right")
     mostrar_produtos()
     root.mainloop()
