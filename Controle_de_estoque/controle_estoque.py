@@ -1,5 +1,6 @@
 import tkinter as tk
 from copy import deepcopy
+from datetime import date
 from tkinter import messagebox, ttk
 
 import estoque
@@ -142,6 +143,7 @@ def iniciar_app():
                       estoque.moeda(produto["preco_centavos"]) if editar else "")
         if editar:
             codigo.configure(state="readonly")
+            quantidade.configure(state="readonly")
             nome.focus_set()
         else:
             codigo.focus_set()
@@ -172,11 +174,55 @@ def iniciar_app():
             novo["produtos"].remove(produto)
             gravar(novo, root)
 
+    def movimentacao(tipo):
+        produto = selecionado()
+        if produto is None:
+            return
+        janela = janela_dialogo(root, tipo + " de mercadoria")
+        tk.Label(janela, text=f"{produto['codigo']} · {produto['nome']}", bg=COR_CARTAO,
+                 fg=COR_TEXTO, font=("Arial", 13, "bold"), wraplength=360).grid(
+                     row=0, column=0, columnspan=2, sticky="w")
+        tk.Label(janela, text=f"Saldo disponível: {produto['quantidade']}", bg=COR_CARTAO,
+                 fg=COR_SECUNDARIA).grid(row=1, column=0, columnspan=2, sticky="w", pady=(2, 10))
+        quantidade = campo(janela, 2, "Quantidade")
+        data = campo(janela, 3, "Data (DD/MM/AAAA)", date.today().strftime("%d/%m/%Y"))
+
+        def confirmar():
+            novo = deepcopy(dados)
+            try:
+                estoque.movimentar(novo, produto["codigo"], tipo, quantidade.get(), data.get())
+            except ValueError as erro:
+                messagebox.showerror("Confira a movimentação", str(erro), parent=janela)
+                return
+            if gravar(novo, janela):
+                janela.destroy()
+
+        botao(janela, "Registrar " + tipo.lower(), confirmar, True).grid(
+            row=4, column=1, sticky="e", pady=(12, 0))
+        quantidade.focus_set()
+        janela.bind("<Return>", lambda evento: confirmar())
+
+    def historico():
+        janela = janela_dialogo(root, "Histórico de movimentações")
+        janela.geometry("730x380")
+        lista = criar_tabela(janela, [("Data", 100), ("Código", 65), ("Produto", 205),
+                                     ("Tipo", 85), ("Quantidade", 95), ("Saldo após", 95)])
+        for mov in reversed(dados["movimentacoes"]):
+            lista.insert("", "end", values=tuple(mov[c] for c in
+                         ("data", "codigo", "nome", "tipo", "quantidade", "saldo")))
+        if not dados["movimentacoes"]:
+            tk.Label(janela, text="Nenhuma entrada ou saída registrada.", bg=COR_CARTAO,
+                     fg=COR_SECUNDARIA).pack(anchor="w", pady=(8, 0))
+
     acoes = tk.Frame(painel, bg=COR_FUNDO)
     acoes.pack(fill="x", pady=(0, 12))
     botao(acoes, "Novo produto", formulario, True).pack(side="left", padx=(0, 6))
     botao(acoes, "Alterar", lambda: formulario(True)).pack(side="left", padx=(0, 6))
     botao(acoes, "Excluir", excluir).pack(side="left")
+
+    botao(acoes, "Entrada", lambda: movimentacao("Entrada")).pack(side="left", padx=(18, 6))
+    botao(acoes, "Saída", lambda: movimentacao("Saída")).pack(side="left")
+    botao(acoes, "Histórico", historico).pack(side="right")
 
     colunas = [("Código", 80), ("Produto", 250), ("Quantidade", 100),
                ("Mínimo", 90), ("Preço unitário", 110)]
